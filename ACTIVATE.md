@@ -212,3 +212,17 @@ Invoke-RestMethod "https://whitty-hybrid.vercel.app/api/ai-status?audit=1" | Con
   operator. Whitty has no MAC-spoofing or portal-bypass path on purpose.
 - **Channel advice** is now computed from real overlap (only 1/6/11 are non-overlapping),
   weighted by signal strength, instead of just counting APs per channel.
+
+## When the tunnel is dead (no internet)
+
+The cloud dashboard reaches your PC through a tunnel, and a tunnel needs
+internet. If a hotspot has you gated, the dashboard cannot reach the daemon -
+that is physics, not a bug. Use the console the daemon serves itself:
+
+```
+http://127.0.0.1:8765
+```
+
+Same token, works with the network unplugged: Network Doctor (score + ranked
+fixes), connection state, portal detection + open button, and saved passwords.
+The header of the cloud app links to it too.

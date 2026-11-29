@@ -58,6 +58,12 @@ export function buildAgentTools(bridgeBase?: string) {
       parameters: z.object({}),
       execute: async () => localTool("captive_portal_status", {}, bridgeBase),
     }),
+    network_doctor: tool({
+      description:
+        "One call that diagnoses the whole connection: health score 0-100, ranked findings with fixes, portal state and channel advice. Use this first for any 'my internet is broken' request.",
+      parameters: z.object({}),
+      execute: async () => localTool("network_doctor", {}, bridgeBase),
+    }),
     network_state: tool({
       description:
         "Read-only: current Wi-Fi/interface state, IP, gateway, DNS, whether the internet is actually reachable, and - if not - whether you are behind a sign-in page. Use this to answer 'connected but nothing loads'.",
