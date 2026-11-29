@@ -23,6 +23,12 @@ const TABLE = process.env.SUPABASE_AUDIT_TABLE || "whitty_audit";
 export const auditBackend: "supabase" | "memory" = SUPABASE_URL && SUPABASE_KEY ? "supabase" : "memory";
 
 const memory: AuditEntry[] = [];
+
+/** Most recent backend failure, for /api/ai-status?audit=1 (null when healthy). */
+let lastError: string | null = null;
+export function auditLastError() {
+  return lastError;
+}
 const MAX_MEMORY = 500;
 
 /** Keep rows small — tool results can be whole Wi-Fi scans. */
@@ -73,7 +79,11 @@ export async function logAudit(entry: Omit<AuditEntry, "id" | "ts">): Promise<Au
         cache: "no-store",
       });
       if (!res.ok) {
-        console.warn("[audit] supabase insert failed", res.status, (await res.text()).slice(0, 300));
+        const detail = (await res.text()).slice(0, 400);
+        lastError = `insert ${res.status}: ${detail}`;
+        console.warn("[audit] supabase insert failed", res.status, detail);
+      } else {
+        lastError = null;
       }
     } catch (err: any) {
       console.warn("[audit] supabase insert error", err?.message || err);
@@ -104,6 +114,7 @@ export async function getAudit(limit = 100): Promise<AuditEntry[]> {
           }));
         }
       } else {
+        lastError = `select ${res.status}`;
         console.warn("[audit] supabase select failed", res.status);
       }
     } catch (err: any) {
