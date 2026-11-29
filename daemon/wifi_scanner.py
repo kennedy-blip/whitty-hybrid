@@ -665,6 +665,114 @@ def _windows_add_profile(ssid, password=None):
             pass
 
 
+
+def _ip_state():
+    """Local IP, default gateway and DNS for the active adapter."""
+    out = _run(["ipconfig", "/all"]) if platform.system() == "Windows" else _run(["sh", "-c", "ip route; cat /etc/resolv.conf"])
+    ip = None
+    try:
+        import socket
+        sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sk.settimeout(0.5)
+        sk.connect(("1.1.1.1", 53))
+        ip = sk.getsockname()[0]
+        sk.close()
+    except Exception:
+        pass
+    def grab(pattern):
+        m = re.search(pattern, out or "", re.I | re.M)
+        return m.group(1).strip() if m else None
+    return {
+        "localIp": ip,
+        "gateway": grab(r"Default Gateway[ .]*:\s*([0-9.]+)") or grab(r"default via ([0-9.]+)"),
+        "dns": [d for d in re.findall(r"(?:DNS Servers|nameserver)[ .]*:\s*([0-9a-fA-F:.]+)", out or "")][:4],
+    }
+
+
+def _internet_check(timeout=4):
+    """Two independent signals: raw TCP to a DNS resolver, then an HTTP 204 probe."""
+    import socket, urllib.request
+    tcp = False
+    try:
+        sk = socket.create_connection(("1.1.1.1", 53), timeout=timeout)
+        sk.close()
+        tcp = True
+    except Exception:
+        tcp = False
+    http = None
+    try:
+        req = urllib.request.Request("http://connectivitycheck.gstatic.com/generate_204",
+                                     headers={"User-Agent": "WhittyHybrid/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            http = resp.status
+    except Exception as exc:
+        http = getattr(exc, "code", None) or str(exc)[:80]
+    return {"tcp53": tcp, "http204": http, "online": tcp and http == 204}
+
+
+def network_state():
+    """Read-only: what does the current connection actually look like, and is it online?
+
+    This is the tool that answers 'the Wi-Fi says connected but nothing loads'."""
+    iface = {}
+    if platform.system() == "Windows":
+        out = _run(["netsh", "wlan", "show", "interfaces"])
+        for line in out.splitlines():
+            if ":" not in line:
+                continue
+            k, v = line.split(":", 1)
+            k, v = k.strip().lower(), v.strip()
+            if k == "state":
+                iface["state"] = v
+            elif k == "ssid" and "ssid" not in iface:
+                iface["ssid"] = v
+            elif k == "signal":
+                iface["signal"] = v
+            elif k == "authentication":
+                iface["authentication"] = v
+            elif k == "receive rate (mbps)":
+                iface["rxMbps"] = v
+            elif k == "transmit rate (mbps)":
+                iface["txMbps"] = v
+        # is the radio even switched on?
+        radio = _run(["netsh", "wlan", "show", "interfaces"])
+        iface["radioOff"] = "hardware off" in radio.lower() or "software off" in radio.lower()
+    else:
+        iface["ssid"] = _current_ssid()
+
+    ips = _ip_state()
+    internet = _internet_check()
+    result = {
+        "platform": platform.system(),
+        "interface": iface,
+        "ssid": iface.get("ssid") or _current_ssid(),
+        "ip": ips,
+        "internet": internet,
+        "elevated": _is_admin(),
+    }
+    if internet["online"]:
+        result["verdict"] = "Online - internet reachable."
+    else:
+        portal = captive_portal_status()
+        result["portal"] = {
+            "behindSignInPage": portal.get("behindSignInPage"),
+            "portalUrl": portal.get("portalUrl"),
+            "portalKind": portal.get("portalKind"),
+            "windowsSaysSignIn": portal.get("windowsSaysSignIn"),
+        }
+        if iface.get("radioOff"):
+            result["verdict"] = "The Wi-Fi radio is switched OFF - turn Wi-Fi back on first."
+        elif not ips.get("localIp"):
+            result["verdict"] = "No IP address - DHCP did not complete. The hotspot may require its sign-in page before it hands out a lease."
+        elif portal.get("behindSignInPage"):
+            result["verdict"] = f"Connected but gated: complete the sign-in at {portal.get('portalUrl')}."
+        elif not internet["tcp53"]:
+            result["verdict"] = "Connected with an IP but no outbound path - the hotspot is blocking traffic until you authenticate."
+        else:
+            result["verdict"] = "TCP works but the HTTP probe failed - DNS or proxy filtering."
+    return result
+
+
 def connect_wifi(ssid, password=None):
     """Join a Wi-Fi network, then immediately report how its sign-in gate behaves.
 
@@ -695,10 +803,18 @@ def connect_wifi(ssid, password=None):
             cmd += ["password", password]
         steps.append({"connect": _run(cmd)[:200]})
 
-    for _ in range(6):
+    for _ in range(8):
         time.sleep(1.5)
         if _current_ssid() == ssid:
             break
+    if (os_name == "Windows") and (_current_ssid() or "").lower() != ssid.lower():
+        # a second attempt with an explicit ssid= helps on adapters that ignore name= alone
+        steps.append({"retry": _run(["netsh", "wlan", "connect", _profile_arg(ssid), f"ssid={ssid}"])[:200]})
+        for _ in range(4):
+            time.sleep(1.5)
+            if (_current_ssid() or "").lower() == ssid.lower():
+                break
+
     now = _current_ssid()
     joined = (now or "").lower() == ssid.lower()
 
@@ -708,6 +824,7 @@ def connect_wifi(ssid, password=None):
         "previousSsid": before,
         "joined": joined,
         "steps": steps,
+        "rawNetsh": [v for st in steps for v in st.values()],
         "message": (
             f"Connected to '{ssid}'. Public hotspots are open at the radio layer, but internet access "
             "still goes through their sign-in page - checking that now."
@@ -717,6 +834,8 @@ def connect_wifi(ssid, password=None):
         ),
     }
     if joined:
+        state = network_state()
+        result["network"] = {"ip": state.get("ip"), "internet": state.get("internet"), "verdict": state.get("verdict")}
         status = captive_portal_status()
         result["portal"] = {
             "behindSignInPage": status.get("behindSignInPage"),

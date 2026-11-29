@@ -116,6 +116,14 @@ function ToolInvocation({ invocation, onDecision }: { invocation: any; onDecisio
           </div>
         </div>
       )}
+      {payload?.message && !networks && (
+        <div className={`mt-2 rounded-lg border px-2 py-1.5 text-[11px] ${payload?.ok === false ? "border-amber-500/40 bg-amber-500/10 text-amber-100" : "border-emerald-500/30 bg-emerald-500/5 text-emerald-100"}`}>
+          {payload.message}
+        </div>
+      )}
+      {payload?.verdict && (
+        <div className="mt-1 rounded-lg bg-slate-900 px-2 py-1.5 text-[11px] text-slate-300">{payload.verdict}</div>
+      )}
       {payload?.hint && (
         <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-100">
           {payload.hint}

@@ -34,6 +34,11 @@ export default function Home() {
   }, [poll]);
 
   const online = bridge?.ok;
+  const daemonBuild: string | undefined = bridge?.data?.build;
+  const daemonTools: string[] = Array.isArray(bridge?.data?.tools) ? bridge.data.tools : [];
+  const EXPECTED = ["connect_wifi", "network_state", "open_captive_portal", "wifi_saved_passwords"];
+  const missingTools = online ? EXPECTED.filter((t) => !daemonTools.includes(t)) : [];
+  const staleDaemon = online && missingTools.length > 0;
   return (
     <div className="flex h-screen flex-col">
       <header className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
@@ -46,6 +51,14 @@ export default function Home() {
             {online ? "● Daemon Online" : "○ Daemon Offline"}
           </span>
           {!online && <span className="text-[11px] text-slate-500">{tunnel ? "Tunnel set — start the daemon" : "Start it: python daemon/main.py"}</span>}
+          {staleDaemon && (
+            <span className="rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-semibold text-amber-200" title={`missing: ${missingTools.join(", ")}`}>
+              ⚠ daemon out of date — restart it
+            </span>
+          )}
+          {online && daemonBuild && (
+            <span className="text-[10px] text-slate-600">{daemonBuild}</span>
+          )}
         </div>
       </header>
       <div className="grid flex-1 grid-cols-1 lg:grid-cols-[420px_1fr] overflow-hidden">

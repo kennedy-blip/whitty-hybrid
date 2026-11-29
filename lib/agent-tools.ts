@@ -58,6 +58,12 @@ export function buildAgentTools(bridgeBase?: string) {
       parameters: z.object({}),
       execute: async () => localTool("captive_portal_status", {}, bridgeBase),
     }),
+    network_state: tool({
+      description:
+        "Read-only: current Wi-Fi/interface state, IP, gateway, DNS, whether the internet is actually reachable, and - if not - whether you are behind a sign-in page. Use this to answer 'connected but nothing loads'.",
+      parameters: z.object({}),
+      execute: async () => localTool("network_state", {}, bridgeBase),
+    }),
     connect_wifi: tool({
       description:
         "MUTATING (needs approval) — join a Wi-Fi network by SSID (open or with a password), then report the sign-in/voucher gate it lands behind. Use for 'connect me to TRUTH WIFI'.",
