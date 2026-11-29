@@ -59,6 +59,11 @@ export default function VpnPanel() {
           {up ? "● TUNNEL UP" : "○ OFFLINE"}
         </span>
       </div>
+      {guard?.daemonOutOfDate && (
+        <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-100">
+          ⚠ {guard.reason}
+        </div>
+      )}
       {needsProtection && (
         <div className="mt-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-2">
           <div className="text-[11px] font-bold text-amber-200">⚠ Unprotected on an open network</div>
