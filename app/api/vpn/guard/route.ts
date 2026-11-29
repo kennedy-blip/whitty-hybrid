@@ -22,6 +22,30 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ daemonReachable: false, recommend: false, error: "daemon unreachable" });
   }
 
+  // An older daemon answers /execute with "Unknown tool: network_state" instead
+  // of data. Say that plainly rather than pretending the network is encrypted.
+  const stateError = typeof state?.error === "string" ? state.error : null;
+  const vpnError = typeof vpn?.error === "string" ? vpn.error : null;
+  const daemonOutOfDate = Boolean((stateError || vpnError)?.toLowerCase().includes("unknown tool"));
+  const noData = !stateError && !state?.interface && !state?.ssid && vpn?.tunnelUp === undefined;
+
+  if (daemonOutOfDate || noData) {
+    return NextResponse.json({
+      daemonReachable: true,
+      daemonOutOfDate,
+      ssid: null,
+      authentication: null,
+      openNetwork: false,
+      vpnUp: false,
+      recommend: false,
+      reason: daemonOutOfDate
+        ? "The daemon is running an older build without network_state/vpn_status payloads. Restart it: .\\scripts\\restart-daemon.ps1"
+        : "The daemon answered but returned no network data. Restart it: .\\scripts\\restart-daemon.ps1",
+      rawStateError: stateError,
+      rawVpnError: vpnError,
+    });
+  }
+
   const auth = state?.interface?.authentication || null;
   const openNetwork = typeof auth === "string" && /^open/i.test(auth.trim());
   const vpnUp = Boolean(vpn?.tunnelUp);
