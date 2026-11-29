@@ -10,20 +10,30 @@ import { bjson, getBridgeUrl } from "@/lib/bridge-client";
 export default function Home() {
   const [bridge, setBridge] = useState<any>(null);
   const [tab, setTab] = useState<"tools" | "audit">("tools");
+  // localStorage is browser-only: reading it during render makes the server
+  // HTML ("" ) disagree with the first client render (the saved tunnel), which
+  // is what triggered React #418/#423/#425. Read it after mount instead.
+  const [tunnel, setTunnel] = useState("");
 
   const poll = useCallback(() => {
     bjson("/api/bridge/status").then(setBridge).catch(() => setBridge({ ok: false }));
   }, []);
 
   useEffect(() => {
+    setTunnel(getBridgeUrl());
+    const sync = () => setTunnel(getBridgeUrl());
     poll();
     const i = setInterval(poll, 10000);
     window.addEventListener("whitty:bridge-changed", poll);
-    return () => { clearInterval(i); window.removeEventListener("whitty:bridge-changed", poll); };
+    window.addEventListener("whitty:bridge-changed", sync);
+    return () => {
+      clearInterval(i);
+      window.removeEventListener("whitty:bridge-changed", poll);
+      window.removeEventListener("whitty:bridge-changed", sync);
+    };
   }, [poll]);
 
   const online = bridge?.ok;
-  const tunnel = getBridgeUrl();
   return (
     <div className="flex h-screen flex-col">
       <header className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
