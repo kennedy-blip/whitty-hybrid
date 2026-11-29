@@ -101,9 +101,16 @@ def install_wireguard():
         r = _run(["bash", "-c", "brew install wireguard-tools 2>&1 | tail -5"], timeout=180)
         return {"ok": has_wireguard(), "output": r["stdout"] + r["stderr"]}
     elif os_name == "Windows":
-        r = _run(["winget", "install", "--id", "WireGuard.WireGuard", "-e", "--accept-source-agreements", "--accept-package-agreements"], timeout=180)
-        return {"ok": r["ok"], "output": r["stdout"] + r["stderr"],
-                "hint": "If winget fails, download from https://wireguard.com/install/ and re-run."}
+        if not shutil.which("winget"):
+            # WinError 2 territory: winget is missing on older Windows builds.
+            return {"ok": False, "wingetAvailable": False,
+                    "output": "winget is not available on this PC",
+                    "hint": "Install WireGuard from https://www.wireguard.com/install/ (the MSI), then press Connect again."}
+        r = _run(["winget", "install", "--id", "WireGuard.WireGuard", "-e",
+                  "--accept-source-agreements", "--accept-package-agreements"], timeout=180)
+        found = has_wireguard()
+        return {"ok": found, "wingetAvailable": True, "output": (r["stdout"] + r["stderr"])[-1500:],
+                "hint": None if found else "winget could not install it. Download the MSI from https://www.wireguard.com/install/ and press Connect again."}
     return {"ok": False, "error": f"Unsupported platform: {os_name}"}
 
 def _gen_keypair():
@@ -181,8 +188,9 @@ def connect():
     os_name = platform.system()
     if os_name == "Windows":
         if not os.path.exists(CLIENT_CONF):
-            return {"ok": False, "error": "No client config on this PC yet",
-                    "hint": "Generate a device config first (or paste an exit-node config), then press Connect.",
+            return {"ok": False, "configured": False, "error": "No tunnel config on this PC yet",
+                    "hint": "Paste an exit-node WireGuard config in the panel (or generate one), then press Connect. "
+                            "Connect cannot build a tunnel out of nothing.",
                     "needsConfig": True}
         name = _tunnel_name()
         state = _windows_tunnel_state(name)
