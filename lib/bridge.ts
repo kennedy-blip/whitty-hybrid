@@ -60,7 +60,16 @@ export function unwrapBridge<T = any>(data: any): T {
 }
 
 export function bridgeUrlFromRequest(req: Request): string {
-  return resolveBridgeUrl(req.headers.get("x-bridge-url"));
+  const header = req.headers.get("x-bridge-url");
+  if (header) return resolveBridgeUrl(header);
+  // ?bridge= lets you debug a tunnel from a browser or curl without setting
+  // headers. It goes through the same allowlist as the header, so it cannot be
+  // used to make the server fetch an arbitrary host.
+  try {
+    const q = new URL(req.url).searchParams.get("bridge");
+    if (q) return resolveBridgeUrl(q);
+  } catch {}
+  return resolveBridgeUrl(null);
 }
 
 export async function bridgeFetch(path: string, init: RequestInit = {}, baseUrl?: string) {
