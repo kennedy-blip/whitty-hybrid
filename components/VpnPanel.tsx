@@ -9,9 +9,11 @@ export default function VpnPanel() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [guard, setGuard] = useState<any>(null);
+  const [diag, setDiag] = useState<any>(null);
 
   async function refreshGuard() {
     try { const r = await bfetch("/api/vpn/guard"); setGuard(await r.json()); } catch {}
+    try { const r = await bfetch("/api/bridge/diagnose"); setDiag(await r.json()); } catch {}
   }
 
   async function refresh() {
@@ -35,7 +37,7 @@ export default function VpnPanel() {
     setMsg(
       d?.tunnelUp || d?.alreadyUp
         ? "✅ VPN tunnel is up on your PC."
-        : `❌ ${d?.hint || d?.error || d?.message || (d?.requiresApproval ? "Approval required." : "Failed — is the daemon running?")}`,
+        : `❌ ${d?.hint || d?.error || d?.message || (d?.requiresApproval ? "Approval required." : JSON.stringify(d).slice(0, 200))}`,
     );
     setBusy(false); refresh(); refreshGuard();
   }
@@ -59,6 +61,15 @@ export default function VpnPanel() {
           {up ? "● TUNNEL UP" : "○ OFFLINE"}
         </span>
       </div>
+      {diag && diag.current === false && (
+        <div className="mt-2 rounded-lg border border-red-500/40 bg-red-500/10 p-2 text-[11px] text-red-100">
+          <div className="font-bold">Daemon is an old build{diag.build ? ` (${diag.build})` : ""}</div>
+          <div className="mt-0.5 text-red-100/80">{diag.message}</div>
+          {diag.restart && (
+            <code className="mt-1 block break-all rounded bg-black/40 p-1.5 font-mono text-[10px] text-amber-200">{diag.restart}</code>
+          )}
+        </div>
+      )}
       {guard?.daemonOutOfDate && (
         <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-100">
           ⚠ {guard.reason}

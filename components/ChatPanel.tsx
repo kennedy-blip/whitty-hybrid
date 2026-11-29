@@ -219,6 +219,15 @@ export default function ChatPanel() {
         <div className="mx-3 mb-1 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
           <div className="font-semibold">The agent could not answer</div>
           <div className="mt-0.5 break-words text-red-100/80">{String((error as any)?.message || error)}</div>
+          {/detail"?\s*:\s*"not found|unknown tool/i.test(String((error as any)?.message || error)) && (
+            <div className="mt-1.5 rounded-lg bg-black/30 p-2 text-[11px] text-amber-100">
+              The daemon answered <b>404 / Unknown tool</b>: the process on your PC is an older build than this
+              dashboard. Restart it and every tool starts working at once:
+              <code className="mt-1 block break-all rounded bg-black/40 p-1.5 font-mono text-[10px] text-emerald-200">
+                cd C:\Users\user\whitty-hybrid; git fetch origin main; git reset --hard origin/main; .\scripts\restart-daemon.ps1
+              </code>
+            </div>
+          )}
           {/failed to fetch|networkerror|load failed/i.test(String((error as any)?.message || error)) && (
             <div className="mt-1.5 rounded-lg bg-black/30 p-2 text-[11px] text-amber-100">
               This usually means your PC has no usable internet right now — the cloud app reaches your daemon

@@ -14,9 +14,11 @@ export default function Home() {
   // HTML ("" ) disagree with the first client render (the saved tunnel), which
   // is what triggered React #418/#423/#425. Read it after mount instead.
   const [tunnel, setTunnel] = useState("");
+  const [diag, setDiag] = useState<any>(null);
 
   const poll = useCallback(() => {
     bjson("/api/bridge/status").then(setBridge).catch(() => setBridge({ ok: false }));
+    bjson("/api/bridge/diagnose").then(setDiag).catch(() => setDiag(null));
   }, []);
 
   useEffect(() => {
@@ -47,9 +49,22 @@ export default function Home() {
           <p className="text-[11px] text-slate-500">AI Diagnostic Agent — Cloud Brain × Local Hands</p>
         </div>
         <div className="flex items-center gap-3">
-          <a href="http://127.0.0.1:8765" target="_blank" rel="noreferrer" title="Works even when this PC has no internet"
-             className="rounded-full border border-slate-700 px-3 py-1 text-[11px] text-slate-300 hover:border-sky-500 hover:text-sky-300">
-            ⌂ Local console
+          <a
+            href="http://127.0.0.1:8765"
+            target="_blank"
+            rel="noreferrer"
+            title={
+              diag && diag.reachable && diag.hasConsole === false
+                ? "Your daemon is an old build - restart it to get the local console"
+                : "Works even when this PC has no internet"
+            }
+            className={`rounded-full border px-3 py-1 text-[11px] ${
+              diag && diag.reachable && diag.hasConsole === false
+                ? "border-slate-800 text-slate-600"
+                : "border-slate-700 text-slate-300 hover:border-sky-500 hover:text-sky-300"
+            }`}
+          >
+            ⌂ Local console{diag && diag.reachable && diag.hasConsole === false ? " (restart)" : ""}
           </a>
           <span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${online ? "bg-emerald-500/20 text-emerald-300" : "bg-red-500/20 text-red-300"}`}>
             {online ? "● Daemon Online" : "○ Daemon Offline"}
