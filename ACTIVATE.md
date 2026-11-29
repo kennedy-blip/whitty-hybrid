@@ -172,3 +172,21 @@ Then in the VPN panel enter `YOUR_VPS_IP:51820` → **Generate** → **Apply to 
 
 ## Troubleshooting
 | Daemon starts then stops / no `/health` | It now writes `daemon\daemon.log` (pythonw has no console). Read it, or run `daemon\.venv\Scripts\python.exe main.py --selftest` for token/port/import checks |
+
+## Audit trail (Supabase)
+
+The cloud copy of the trail lives in Postgres table `public.whitty_audit`. Apply
+`supabase/migrations/20261114000000_whitty_audit.sql` once in the Supabase SQL
+editor. **The GRANTs in that file are essential** - a table created with raw SQL
+does not inherit Supabase's default grants, so `service_role` gets 403 on every
+read and write and the trail silently stays empty.
+
+Verify at any time:
+
+```powershell
+# backend, insert, read-back, last error
+Invoke-RestMethod "https://whitty-hybrid.vercel.app/api/ai-status?audit=1" | ConvertTo-Json -Depth 5
+```
+
+`lastBackendError` should be `null` and `readBackTools` should contain
+`__audit_probe__`.

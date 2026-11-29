@@ -84,6 +84,15 @@ export async function GET(req: Request) {
         source: "probe",
       });
       const rows = await getAudit(3);
+      // keep the trail clean: remove the probe row we just wrote
+      const supaUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+      const supaKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
+      if (supaUrl && supaKey) {
+        await fetch(`${supaUrl}/rest/v1/whitty_audit?tool=eq.__audit_probe__`, {
+          method: "DELETE",
+          headers: { apikey: supaKey, Authorization: `Bearer ${supaKey}` },
+        }).catch(() => undefined);
+      }
       report.audit = {
         backend: auditBackend,
         wroteLocal: Boolean(probe?.id),
