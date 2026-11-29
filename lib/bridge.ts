@@ -42,6 +42,23 @@ export function resolveBridgeUrl(override?: string | null): string {
   return DEFAULT_URL;
 }
 
+/**
+ * The daemon answers /execute with an envelope: {ok, tool, result}. Routes that
+ * forward it verbatim make the UI read `.ok` from the envelope - which is
+ * always true - so a failed connect looked successful. Merge the inner result
+ * over the envelope so field lookups work either way.
+ */
+export function unwrapBridge<T = any>(data: any): T {
+  if (data && typeof data === "object" && "result" in data) {
+    const inner = (data as any).result;
+    if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+      return { ...(data as any), ...(inner as any) } as T;
+    }
+    return inner as T;
+  }
+  return data as T;
+}
+
 export function bridgeUrlFromRequest(req: Request): string {
   return resolveBridgeUrl(req.headers.get("x-bridge-url"));
 }

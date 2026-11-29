@@ -12,7 +12,7 @@ Two modes:
 Requires wireguard-tools (wg, wg-quick). The manager auto-installs it where
 possible (apt / brew / winget / choco) and reports clear instructions otherwise.
 """
-import subprocess, platform, os, json, base64, struct, shutil
+import subprocess, platform, os, json, base64, struct, shutil, time
 
 WG_DIR = os.path.join(os.path.dirname(__file__), "wg")
 os.makedirs(WG_DIR, exist_ok=True)
@@ -27,8 +27,68 @@ def _run(cmd, timeout=60, shell=False):
     except Exception as e:
         return {"ok": False, "stdout": "", "stderr": str(e), "returncode": -1}
 
+
+WG_EXE_CANDIDATES = [
+    r"C:\Program Files\WireGuard\wg.exe",
+    r"C:\Program Files (x86)\WireGuard\wg.exe",
+]
+WIREGUARD_GUI = [
+    r"C:\Program Files\WireGuard\wireguard.exe",
+    r"C:\Program Files (x86)\WireGuard\wireguard.exe",
+]
+
+
+def _wg_exe():
+    """The WireGuard MSI does NOT put wg.exe on PATH - resolve it explicitly."""
+    found = shutil.which("wg")
+    if found:
+        return found
+    for path in WG_EXE_CANDIDATES:
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def _wireguard_gui():
+    for path in WIREGUARD_GUI:
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def _tunnel_name(conf_path=None):
+    """WireGuard on Windows names the service after the config file."""
+    conf = conf_path or CLIENT_CONF
+    return os.path.basename(conf)[:-5] if conf.endswith(".conf") else os.path.basename(conf)
+
+
+def _windows_tunnel_state(name=None):
+    """Ask Windows, not wg.exe, whether a tunnel exists and is running."""
+    name = name or _tunnel_name()
+    out = {"service": None, "running": False, "adapter": False}
+    try:
+        r = _run(["powershell", "-NoProfile", "-Command",
+                  f"Get-Service -Name 'WireGuardTunnel${name}' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Status"],
+                 timeout=15)
+        status_text = (r.get("stdout") or "").strip()
+        if status_text:
+            out["service"] = status_text
+            out["running"] = status_text.lower().startswith("running")
+    except Exception:
+        pass
+    try:
+        r = _run(["powershell", "-NoProfile", "-Command",
+                  f"Get-NetAdapter -Name '{name}' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Status"],
+                 timeout=15)
+        text = (r.get("stdout") or "").strip()
+        out["adapter"] = bool(text) and "up" in text.lower()
+    except Exception:
+        pass
+    return out
+
+
 def has_wireguard():
-    return bool(shutil.which("wg")) or os.path.exists(r"C:\Program Files\WireGuard\wg.exe")
+    return bool(_wg_exe()) or bool(_wireguard_gui())
 
 def install_wireguard():
     os_name = platform.system()
@@ -120,14 +180,36 @@ def connect():
             return {"ok": False, "error": "WireGuard not installed", "install": inst}
     os_name = platform.system()
     if os_name == "Windows":
-        # WireGuard GUI service mode: use wg-quick via the bundled exe, or tunnel service
-        r = _run([r"C:\Program Files\WireGuard\wg.exe", "show", "wg0"], timeout=10)
-        if r["ok"]:
-            return {"ok": True, "alreadyUp": True}
-        r = _run(["wg-quick", "up", CLIENT_CONF], timeout=30)
-        if not r["ok"]:
-            r = _run([r"C:\Program Files\WireGuard\wg-quick.exe", "up", CLIENT_CONF], timeout=30)
-        return {"ok": r["ok"], "output": r["stdout"] + r["stderr"]}
+        if not os.path.exists(CLIENT_CONF):
+            return {"ok": False, "error": "No client config on this PC yet",
+                    "hint": "Generate a device config first (or paste an exit-node config), then press Connect.",
+                    "needsConfig": True}
+        name = _tunnel_name()
+        state = _windows_tunnel_state(name)
+        if state["running"]:
+            return {"ok": True, "alreadyUp": True, "tunnel": name, "state": state}
+
+        # The Windows GUI ships wireguard.exe (service installer), NOT wg-quick.
+        gui = _wireguard_gui()
+        if gui:
+            r = _run([gui, "/installtunnelservice", os.path.abspath(CLIENT_CONF)], timeout=60)
+            text = (r.get("stdout", "") + r.get("stderr", "")).strip()
+            for _ in range(6):
+                time.sleep(1.5)
+                state = _windows_tunnel_state(name)
+                if state["running"]:
+                    return {"ok": True, "tunnel": name, "state": state, "output": text[:400]}
+            return {"ok": False, "error": "Tunnel service did not reach Running",
+                    "tunnel": name, "state": state, "output": text[:400],
+                    "hint": "Open WireGuard once to import the tunnel, or run this as Administrator."}
+
+        wgq = shutil.which("wg-quick")
+        if wgq:
+            r = _run([wgq, "up", CLIENT_CONF], timeout=60)
+            return {"ok": r["ok"], "output": (r["stdout"] + r["stderr"])[:400], "tunnel": name}
+
+        return {"ok": False, "error": "WireGuard is installed but neither wireguard.exe nor wg-quick was found",
+                "hint": "Reinstall WireGuard from wireguard.com/install."}
     else:
         r = _run(["wg-quick", "up", CLIENT_CONF], timeout=30)
         return {"ok": r["ok"], "output": r["stdout"] + r["stderr"]}
@@ -135,16 +217,29 @@ def connect():
 def disconnect():
     os_name = platform.system()
     if os_name == "Windows":
-        r = _run(["wg-quick", "down", CLIENT_CONF], timeout=30)
-        if not r["ok"]:
-            r = _run([r"C:\Program Files\WireGuard\wg-quick.exe", "down", CLIENT_CONF], timeout=30)
-        return {"ok": r["ok"], "output": r["stdout"] + r["stderr"]}
+        name = _tunnel_name()
+        gui = _wireguard_gui()
+        if gui:
+            r = _run([gui, "/uninstalltunnelservice", name], timeout=60)
+            return {"ok": True, "tunnel": name, "output": (r.get("stdout", "") + r.get("stderr", ""))[:400]}
+        wgq = shutil.which("wg-quick")
+        if wgq:
+            r = _run([wgq, "down", CLIENT_CONF], timeout=30)
+            return {"ok": r["ok"], "output": (r["stdout"] + r["stderr"])[:400]}
+        return {"ok": False, "error": "WireGuard tools not found"}
     r = _run(["wg-quick", "down", CLIENT_CONF], timeout=30)
     return {"ok": r["ok"], "output": r["stdout"] + r["stderr"]}
 
 def status():
-    r = _run(["wg", "show"], timeout=10)
-    up = r["ok"] and "interface" in r["stdout"]
+    os_name = platform.system()
+    wg = _wg_exe()
+    r = _run([wg, "show"], timeout=10) if wg else {"ok": False, "stdout": "", "stderr": "wg.exe not found"}
+    up = bool(r["ok"] and (r["stdout"] or "").strip())
+    windows_state = None
+    if os_name == "Windows":
+        windows_state = _windows_tunnel_state()
+        # wg.exe is often absent/not on PATH; the service + adapter are the truth.
+        up = up or windows_state["running"] or windows_state["adapter"]
     # Public IP check to prove the tunnel works
     pub_ip = None
     if up:
@@ -153,8 +248,18 @@ def status():
             pub_ip = urllib.request.urlopen("https://ifconfig.me/ip", timeout=8).read().decode().strip()
         except Exception:
             pass
-    return {"wireguardInstalled": has_wireguard(), "tunnelUp": up, "wgShow": r["stdout"][:2000], "publicIp": pub_ip,
-            "hasServerConf": os.path.exists(SERVER_CONF), "hasClientConf": os.path.exists(CLIENT_CONF)}
+    return {
+        "wireguardInstalled": has_wireguard(),
+        "tunnelUp": up,
+        "wgAvailable": bool(wg),
+        "windowsTunnel": windows_state,
+        "tunnelName": _tunnel_name(),
+        "wgShow": (r["stdout"] or "")[:2000],
+        "wgError": (r.get("stderr") or "")[:300] if not r["ok"] else None,
+        "publicIp": pub_ip,
+        "hasServerConf": os.path.exists(SERVER_CONF),
+        "hasClientConf": os.path.exists(CLIENT_CONF),
+    }
 
 def kill_switch(enable: bool):
     """Block non-VPN traffic via firewall (Linux iptables / Windows firewall)."""

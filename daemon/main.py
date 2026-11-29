@@ -100,7 +100,7 @@ def _auth(authorization: str | None):
     if not hmac.compare_digest(provided, TOKEN):
         raise HTTPException(401, "Invalid bridge token")
 
-READ_ONLY = {"scan_wifi", "adapter_power_status", "list_ports", "system_overview", "vpn_status", "audit_recent", "captive_portal_status", "open_captive_portal", "network_state", "network_doctor"}
+READ_ONLY = {"scan_wifi", "adapter_power_status", "list_ports", "system_overview", "vpn_status", "audit_recent", "captive_portal_status", "open_captive_portal", "network_state", "network_doctor", "vpn_status", "vpn_connect", "vpn_disconnect"}
 MUTATING = {"disable_adapter_sleep", "wifi_saved_passwords", "wifi_profile_details", "kill_process", "network_recovery", "connect_wifi", "vpn_connect", "vpn_disconnect", "vpn_kill_switch", "vpn_init_mesh", "vpn_apply_config"}
 
 @app.get("/status")
@@ -152,7 +152,7 @@ async def execute(req: Request, authorization: str | None = Header(None)):
         log(tool, args, {"error": str(e)}, approved=approved, source="daemon")
         return {"ok": False, "tool": tool, "error": str(e)}
 
-BUILD = "2026-11-30-doctor"
+BUILD = "2026-12-01-vpn-guard"
 
 
 def _supported_tools():

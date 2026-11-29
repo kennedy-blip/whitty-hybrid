@@ -8,11 +8,20 @@ export default function VpnPanel() {
   const [generated, setGenerated] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [guard, setGuard] = useState<any>(null);
+
+  async function refreshGuard() {
+    try { const r = await bfetch("/api/vpn/guard"); setGuard(await r.json()); } catch {}
+  }
 
   async function refresh() {
     try { const r = await bfetch("/api/vpn/status"); setStatus(await r.json()); } catch {}
   }
-  useEffect(() => { refresh(); const i = setInterval(refresh, 8000); return () => clearInterval(i); }, []);
+  useEffect(() => {
+    refresh(); refreshGuard();
+    const i = setInterval(() => { refresh(); refreshGuard(); }, 8000);
+    return () => clearInterval(i);
+  }, []);
 
   async function generate() {
     setBusy(true);
@@ -23,8 +32,12 @@ export default function VpnPanel() {
     setBusy(true); setMsg("Connecting…");
     const r = await bfetch("/api/vpn/connect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config ? { config } : {}) });
     const d = await r.json();
-    setMsg(d.ok ? "✅ VPN connected on your PC." : `❌ ${d.hint || d.error || d.message || (d.requiresApproval ? "Approval required." : "Failed — is the daemon running?")}`);
-    setBusy(false); refresh();
+    setMsg(
+      d?.tunnelUp || d?.alreadyUp
+        ? "✅ VPN tunnel is up on your PC."
+        : `❌ ${d?.hint || d?.error || d?.message || (d?.requiresApproval ? "Approval required." : "Failed — is the daemon running?")}`,
+    );
+    setBusy(false); refresh(); refreshGuard();
   }
   async function disconnect() {
     setBusy(true);
@@ -37,6 +50,7 @@ export default function VpnPanel() {
   }
 
   const up = status?.tunnelUp;
+  const needsProtection = guard?.recommend === true;
   return (
     <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-4">
       <div className="flex items-center justify-between">
@@ -45,6 +59,16 @@ export default function VpnPanel() {
           {up ? "● TUNNEL UP" : "○ OFFLINE"}
         </span>
       </div>
+      {needsProtection && (
+        <div className="mt-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-2">
+          <div className="text-[11px] font-bold text-amber-200">⚠ Unprotected on an open network</div>
+          <div className="mt-0.5 text-[11px] text-amber-100/80">{guard?.reason}</div>
+          <button onClick={() => connect()} disabled={busy}
+            className="mt-2 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-slate-900 hover:bg-amber-400 disabled:opacity-50">
+            {busy ? "Protecting…" : `Protect me on ${guard?.ssid || "this network"}`}
+          </button>
+        </div>
+      )}
       <p className="mt-1 text-xs text-slate-400">Click connect and the daemon installs WireGuard on your PC and brings the tunnel up. Generate a config to add your phone/laptop too.</p>
       {status?.publicIp && <div className="mt-2 text-xs text-emerald-300">Public IP via tunnel: <b>{status.publicIp}</b></div>}
       {status?.wireguardInstalled === false && <div className="mt-2 text-xs text-amber-300">WireGuard not installed yet — Connect will auto-install it.</div>}

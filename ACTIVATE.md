@@ -213,6 +213,19 @@ Invoke-RestMethod "https://whitty-hybrid.vercel.app/api/ai-status?audit=1" | Con
 - **Channel advice** is now computed from real overlap (only 1/6/11 are non-overlapping),
   weighted by signal strength, instead of just counting APs per channel.
 
+## Restarting the daemon correctly
+
+A `git pull` updates files but the running process keeps the old code in memory.
+Use the script that proves it worked:
+
+```powershell
+.\scripts\restart-daemon.ps1
+```
+
+It stops the task, kills anything orphaned on port 8765, starts it again, then
+prints `/health` - including `build`, `elevated` and the tool list. If `/health`
+has no `build` field, the process answering is not the one that was started.
+
 ## When the tunnel is dead (no internet)
 
 The cloud dashboard reaches your PC through a tunnel, and a tunnel needs
