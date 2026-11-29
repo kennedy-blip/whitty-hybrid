@@ -40,6 +40,12 @@ const GOALS: Record<string, { prompt: string; tool: string; gated: boolean; blur
     gated: false,
     blurb: "asks about a sign-in / voucher network",
   },
+  connect: {
+    prompt: "Connect me to TRUTH WIFI and tell me what gate it puts me behind.",
+    tool: "connect_wifi",
+    gated: true,
+    blurb: "asks to join an open hotspot",
+  },
   dns: {
     prompt: "Use check_dns to look up example.com.",
     tool: "check_dns",

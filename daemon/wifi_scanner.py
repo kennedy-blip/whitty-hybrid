@@ -1,5 +1,5 @@
 """Wi-Fi environment & interference auditing — decrypts full scan details."""
-import subprocess, platform, re, json
+import subprocess, platform, re, json, time, os
 
 def _run(cmd, timeout=20):
     try:
@@ -590,6 +590,143 @@ def _windows_connectivity():
                timeout=12)
     val = (out or "").strip().splitlines()[0] if (out or "").strip() else None
     return val or None
+
+
+
+# ---------------------------------------------------------------- connect / engage
+def _xml_escape(text):
+    return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;").replace("'", "&apos;"))
+
+
+def _current_ssid():
+    if platform.system() == "Windows":
+        out = _run(["netsh", "wlan", "show", "interfaces"])
+        for line in out.splitlines():
+            low = line.strip().lower()
+            if low.startswith("ssid") and "bssid" not in low:
+                val = line.split(":", 1)[1].strip()
+                if val:
+                    return val
+    elif platform.system() == "Darwin":
+        out = _run(["/usr/sbin/airport", "-I"])
+        for line in out.splitlines():
+            if " SSID:" in line:
+                return line.split("SSID:", 1)[1].strip()
+    else:
+        out = (_run(["iwgetid", "-r"]) or "").strip()
+        if out and not out.startswith("ERROR"):
+            return out
+    return None
+
+
+def _known_profiles():
+    out = _run(["netsh", "wlan", "show", "profiles"])
+    names = []
+    for line in out.splitlines():
+        m = PROFILE_RE.match(line)
+        if m:
+            names.append(m.group(1).strip())
+    return names
+
+
+def _windows_add_profile(ssid, password=None):
+    """Create a WLAN profile so netsh can connect to a network we never joined."""
+    if password:
+        security = (
+            "<authEncryption><authentication>WPA2PSK</authentication><encryption>AES</encryption>"
+            "<useOneX>false</useOneX></authEncryption>"
+            "<sharedKey><keyType>passPhrase</keyType><protected>false</protected>"
+            f"<keyMaterial>{_xml_escape(password)}</keyMaterial></sharedKey>"
+        )
+    else:
+        security = (
+            "<authEncryption><authentication>open</authentication><encryption>none</encryption>"
+            "<useOneX>false</useOneX></authEncryption>"
+        )
+    xml = (
+        '<?xml version="1.0"?>'
+        '<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">'
+        f"<name>{_xml_escape(ssid)}</name>"
+        f"<SSIDConfig><SSID><name>{_xml_escape(ssid)}</name></SSID></SSIDConfig>"
+        "<connectionType>ESS</connectionType><connectionMode>auto</connectionMode>"
+        f"<MSM><security>{security}</security></MSM></WLANProfile>"
+    )
+    import tempfile
+    fd, path = tempfile.mkstemp(suffix=".xml")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(xml)
+        return _run(["netsh", "wlan", "add", "profile", f"filename={path}", "user=current"])
+    finally:
+        try:
+            os.unlink(path)
+        except Exception:
+            pass
+
+
+def connect_wifi(ssid, password=None):
+    """Join a Wi-Fi network, then immediately report how its sign-in gate behaves.
+
+    Public hotspots are OPEN at the radio layer - that is not authorisation. The
+    internet access behind them is granted by a voucher/portal, so this tool
+    connects and then tells you exactly which gate you landed behind. It does
+    not and cannot bypass that gate.
+    """
+    ssid = (ssid or "").strip()
+    if not ssid:
+        return {"ok": False, "error": "ssid is required"}
+    os_name = platform.system()
+    before = _current_ssid()
+    steps = []
+
+    if os_name == "Windows":
+        if ssid not in _known_profiles():
+            steps.append({"addProfile": _windows_add_profile(ssid, password)[:200]})
+        steps.append({"connect": _run(["netsh", "wlan", "connect", _profile_arg(ssid)])[:200]})
+    elif os_name == "Darwin":
+        cmd = ["/usr/sbin/networksetup", "-setairportnetwork", "en0", ssid]
+        if password:
+            cmd.append(password)
+        steps.append({"connect": _run(cmd)[:200]})
+    else:
+        cmd = ["nmcli", "device", "wifi", "connect", ssid]
+        if password:
+            cmd += ["password", password]
+        steps.append({"connect": _run(cmd)[:200]})
+
+    for _ in range(6):
+        time.sleep(1.5)
+        if _current_ssid() == ssid:
+            break
+    now = _current_ssid()
+    joined = (now or "").lower() == ssid.lower()
+
+    result = {
+        "ok": joined,
+        "ssid": ssid,
+        "previousSsid": before,
+        "joined": joined,
+        "steps": steps,
+        "message": (
+            f"Connected to '{ssid}'. Public hotspots are open at the radio layer, but internet access "
+            "still goes through their sign-in page - checking that now."
+            if joined else
+            f"Could not join '{ssid}'. It may be out of range, hidden, or refuse clients (some hotspots "
+            "require the operator's app or a captive page before they hand out an IP)."
+        ),
+    }
+    if joined:
+        status = captive_portal_status()
+        result["portal"] = {
+            "behindSignInPage": status.get("behindSignInPage"),
+            "portalUrl": status.get("portalUrl"),
+            "portalKind": status.get("portalKind"),
+            "windowsSaysSignIn": status.get("windowsSaysSignIn"),
+            "advice": status.get("advice"),
+        }
+        result["nextAction"] = "open_captive_portal" if status.get("behindSignInPage") else None
+    return result
 
 
 def open_captive_portal():

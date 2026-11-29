@@ -58,6 +58,15 @@ export function buildAgentTools(bridgeBase?: string) {
       parameters: z.object({}),
       execute: async () => localTool("captive_portal_status", {}, bridgeBase),
     }),
+    connect_wifi: tool({
+      description:
+        "MUTATING (needs approval) — join a Wi-Fi network by SSID (open or with a password), then report the sign-in/voucher gate it lands behind. Use for 'connect me to TRUTH WIFI'.",
+      parameters: z.object({
+        ssid: z.string().describe("Exact SSID to join, e.g. \"TRUTH WIFI\""),
+        password: z.string().describe('WPA passphrase, or an empty string "" for open networks'),
+      }),
+      execute: async ({ ssid, password }) => localTool("connect_wifi", password ? { ssid, password } : { ssid }, bridgeBase),
+    }),
     open_captive_portal: tool({
       description:
         "Open the detected Wi-Fi sign-in page (captive portal / voucher gate) in the user's default browser. No arguments - the URL always comes from the local probe.",
