@@ -835,7 +835,14 @@ def connect_wifi(ssid, password=None):
     }
     if joined:
         state = network_state()
-        result["network"] = {"ip": state.get("ip"), "internet": state.get("internet"), "verdict": state.get("verdict")}
+        auth = (state.get("interface") or {}).get("authentication")
+        result["network"] = {
+            "ip": state.get("ip"),
+            "internet": state.get("internet"),
+            "verdict": state.get("verdict"),
+            "authentication": auth,
+            "openNetwork": bool(auth and str(auth).lower().startswith("open")),
+        }
         status = captive_portal_status()
         result["portal"] = {
             "behindSignInPage": status.get("behindSignInPage"),
