@@ -10,6 +10,7 @@ export default function VpnPanel() {
   const [msg, setMsg] = useState("");
   const [guard, setGuard] = useState<any>(null);
   const [diag, setDiag] = useState<any>(null);
+  const [paste, setPaste] = useState("");
 
   async function refreshGuard() {
     try { const r = await bfetch("/api/vpn/guard"); setGuard(await r.json()); } catch {}
@@ -66,11 +67,16 @@ export default function VpnPanel() {
           <div className="font-bold">Daemon is an old build{diag.build ? ` (${diag.build})` : ""}</div>
           <div className="mt-0.5 text-red-100/80">{diag.message}</div>
           {diag.restart && (
-            <code className="mt-1 block break-all rounded bg-black/40 p-1.5 font-mono text-[10px] text-amber-200">{diag.restart}</code>
+            <div className="mt-1">
+              <code className="block break-all rounded bg-black/40 p-1.5 font-mono text-[10px] text-amber-200">{diag.restart}</code>
+              <button onClick={() => navigator.clipboard?.writeText(diag.restart)} className="mt-1 rounded bg-slate-800 px-2 py-1 text-[10px] font-semibold text-slate-200 hover:bg-slate-700">
+                Copy command
+              </button>
+            </div>
           )}
         </div>
       )}
-      {guard?.daemonOutOfDate && (
+      {!diag && guard?.daemonOutOfDate && (
         <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-100">
           ⚠ {guard.reason}
         </div>
@@ -88,9 +94,33 @@ export default function VpnPanel() {
       <p className="mt-1 text-xs text-slate-400">Click connect and the daemon installs WireGuard on your PC and brings the tunnel up. Generate a config to add your phone/laptop too.</p>
       {status?.publicIp && <div className="mt-2 text-xs text-emerald-300">Public IP via tunnel: <b>{status.publicIp}</b></div>}
       {status?.wireguardInstalled === false && <div className="mt-2 text-xs text-amber-300">WireGuard not installed yet — Connect will auto-install it.</div>}
+      {status && status.hasClientConf === false && (
+        <div className="mt-2 rounded-lg border border-sky-500/40 bg-sky-500/10 p-2 text-[11px] text-sky-100">
+          No tunnel config on this PC yet, so Connect has nothing to bring up. Paste an exit-node
+          WireGuard config below (your VPS, or a provider profile) and press <b>Use this config</b>.
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         <button onClick={() => connect()} disabled={busy} className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-bold hover:bg-violet-500 disabled:opacity-50">⚡ Connect VPN on My PC</button>
         <button onClick={disconnect} disabled={busy} className="rounded-lg bg-slate-700 px-4 py-2 text-xs font-bold hover:bg-slate-600 disabled:opacity-50">Disconnect</button>
+      </div>
+      <div className="mt-4 border-t border-slate-800 pt-3">
+        <div className="text-xs font-semibold text-slate-300">Paste an exit-node config (WireGuard)</div>
+        <textarea
+          value={paste}
+          onChange={(e) => setPaste(e.target.value)}
+          rows={4}
+          spellCheck={false}
+          placeholder={"[Interface]\nPrivateKey = ...\nAddress = 10.8.0.2/32\n\n[Peer]\nPublicKey = ...\nEndpoint = 203.0.113.10:51820\nAllowedIPs = 0.0.0.0/0"}
+          className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 font-mono text-[10px] text-slate-200 outline-none focus:border-violet-500"
+        />
+        <button
+          onClick={() => connect(paste)}
+          disabled={busy || !paste.trim()}
+          className="mt-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold hover:bg-emerald-500 disabled:opacity-50"
+        >
+          Use this config
+        </button>
       </div>
       <div className="mt-4 border-t border-slate-800 pt-3">
         <div className="text-xs font-semibold text-slate-300">Generate device config</div>
