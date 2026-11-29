@@ -34,6 +34,12 @@ const GOALS: Record<string, { prompt: string; tool: string; gated: boolean; blur
     gated: false,
     blurb: "asks for a Wi-Fi scan",
   },
+  captive_portal: {
+    prompt: "This Wi-Fi says I need to sign in or enter a voucher. What is going on?",
+    tool: "captive_portal_status",
+    gated: false,
+    blurb: "asks about a sign-in / voucher network",
+  },
   dns: {
     prompt: "Use check_dns to look up example.com.",
     tool: "check_dns",

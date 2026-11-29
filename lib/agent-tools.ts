@@ -58,6 +58,12 @@ export function buildAgentTools(bridgeBase?: string) {
       parameters: z.object({}),
       execute: async () => localTool("captive_portal_status", {}, bridgeBase),
     }),
+    open_captive_portal: tool({
+      description:
+        "Open the detected Wi-Fi sign-in page (captive portal / voucher gate) in the user's default browser. No arguments - the URL always comes from the local probe.",
+      parameters: z.object({}),
+      execute: async () => localTool("open_captive_portal", {}, bridgeBase),
+    }),
     adapter_power_status: tool({
       description: "Check whether the wireless adapter uses aggressive power saving",
       parameters: z.object({}),

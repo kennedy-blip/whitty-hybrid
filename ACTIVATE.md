@@ -190,3 +190,20 @@ Invoke-RestMethod "https://whitty-hybrid.vercel.app/api/ai-status?audit=1" | Con
 
 `lastBackendError` should be `null` and `readBackTools` should contain
 `__audit_probe__`.
+
+## Wi-Fi passwords, vouchers and sign-in networks
+
+- **Passwords come back empty unless the daemon is elevated.** Windows silently omits
+  `Key Content` for a non-elevated process. `wifi_saved_passwords` now reports
+  `elevated: false` plus a fix hint instead of showing a blank row, so this is
+  diagnosable instead of mysterious. Reinstall the task elevated:
+  `.\scripts\install-service.ps1 -StartNow -Elevate`
+- **Profile names with spaces** ("TRUTH WIFI", "Kenya 1") previously returned nothing at
+  all - netsh splits its own argument string on spaces, so the name must be quoted.
+- **Voucher / captive portals**: `captive_portal_status` now classifies the gate as
+  `voucher` (code bought via M-Pesa, scratch card or SMS), `credentials` (operator-issued
+  username/password) or `terms` (just accept), and returns the portal URL, page title and
+  form fields. `open_captive_portal` opens that page in your browser - it takes no
+  arguments, so the URL is always the one we probed.
+- **Channel advice** is now computed from real overlap (only 1/6/11 are non-overlapping),
+  weighted by signal strength, instead of just counting APs per channel.

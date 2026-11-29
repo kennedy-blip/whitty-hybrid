@@ -31,7 +31,7 @@ type Decision = (tool: string, args: any, data: any, approved: boolean) => void;
 
 /** Saved Wi-Fi credentials, rendered as a real table instead of raw JSON. */
 function NetworkTable({ networks }: { networks: any[] }) {
-  const [revealAll, setRevealAll] = useState(false);
+  const [revealAll, setRevealAll] = useState(true);
   return (
     <div className="mt-2 overflow-hidden rounded-lg border border-slate-700">
       <div className="flex items-center justify-between bg-slate-900 px-2 py-1">
@@ -115,6 +115,16 @@ function ToolInvocation({ invocation, onDecision }: { invocation: any; onDecisio
           </div>
         </div>
       )}
+      {payload?.hint && (
+        <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-100">
+          {payload.hint}
+        </div>
+      )}
+      {payload?.hiddenKeys?.length ? (
+        <div className="mt-1 text-[11px] text-amber-200/80">
+          Windows withheld the key for: {payload.hiddenKeys.join(", ")}
+        </div>
+      ) : null}
       {networks && <NetworkTable networks={networks} />}
       {payload && !needsApproval && !networks && (
         <pre className="mt-1 max-h-48 overflow-auto text-[10px] text-slate-300">{JSON.stringify(payload, null, 2).slice(0, 2500)}</pre>

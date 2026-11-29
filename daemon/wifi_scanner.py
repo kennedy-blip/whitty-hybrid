@@ -8,6 +8,48 @@ def _run(cmd, timeout=20):
     except Exception as e:
         return f"ERROR: {e}"
 
+
+def _is_admin():
+    """True when this process can read Wi-Fi keys (Windows hides them otherwise)."""
+    try:
+        if platform.system() == "Windows":
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        return os.geteuid() == 0
+    except Exception:
+        return False
+
+
+def _profile_arg(name):
+    """netsh parses its OWN argument string and splits on spaces, so a profile
+    called "TRUTH WIFI" (or "Kenya 1", "FAST Wi-Fi"...) must be quoted or netsh
+    silently returns nothing and every password comes back empty."""
+    clean = str(name).replace('"', "")
+    return f'name="{clean}"'
+
+
+def _parse_profile_output(out):
+    """Pull Key Content / Authentication / Cipher out of `netsh wlan show profile`."""
+    info = {"password": None, "auth": None, "cipher": None, "keyType": None, "raw": out[:400]}
+    for line in out.splitlines():
+        low = line.strip()
+        if not low or ":" not in low:
+            continue
+        key = low.split(":", 1)[0].strip().lower()
+        val = low.split(":", 1)[1].strip()
+        if not val:
+            continue
+        if key.startswith("key content") and info["password"] is None:
+            info["password"] = val
+        elif key == "authentication":
+            info["auth"] = val
+        elif key.startswith("cipher"):
+            info["cipher"] = val
+        elif key.startswith("security key"):
+            info["keyType"] = val
+    return info
+
+
 def scan_wifi():
     os_name = platform.system()
     if os_name == "Windows":
@@ -45,9 +87,11 @@ def _scan_windows():
             ch = b.get("channel", "?")
             chan_counts[ch] = chan_counts.get(ch, 0) + 1
     congested = sorted(chan_counts.items(), key=lambda x: -x[1])[:3]
+    advice = _channel_advice(networks)
     return {"platform": "Windows", "networks": networks, "totalNetworks": len(networks),
             "channelCongestion": [{"channel": k, "apCount": v} for k, v in congested],
-            "recommendation": _recommend(congested)}
+            "channelAdvice": advice,
+            "recommendation": advice.get("recommendation") or _recommend(congested)}
 
 def _scan_macos():
     out = _run(["/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport", "-s"])
@@ -73,11 +117,93 @@ def _scan_linux():
     if cur: networks.append(cur)
     return {"platform": "Linux", "networks": networks, "totalNetworks": len(networks)}
 
+NON_OVERLAP_24 = (1, 6, 11)
+
+# 2.4GHz channels overlap far more than the "AP count per channel" view suggests:
+# a neighbour on channel 1 ruins channel 2 as well. Weight by distance.
+_OVERLAP_WEIGHT = {0: 1.0, 1: 0.6, 2: 0.4, 3: 0.2, 4: 0.1}
+
+
+def _signal_pct(value):
+    """'82%' -> 0.82 ; missing -> 0.5 (treat unknown as a middling neighbour)."""
+    try:
+        if isinstance(value, str) and value.strip().endswith("%"):
+            return max(0.0, min(1.0, float(value.strip().rstrip("%")) / 100.0))
+        if isinstance(value, (int, float)):
+            return max(0.0, min(1.0, float(value) / 100.0))
+    except Exception:
+        pass
+    return 0.5
+
+
+def _channel_advice(networks):
+    """Score every 2.4GHz channel against real overlap, not just raw AP counts."""
+    aps = []          # (channel, weight, ssid)
+    for n in networks:
+        for b in n.get("bssids", []) or []:
+            try:
+                ch = int(str(b.get("channel", "")).strip())
+            except Exception:
+                continue
+            aps.append((ch, _signal_pct(b.get("signal")), n.get("ssid", "")))
+
+    by_channel = {}
+    for ch, weight, ssid in aps:
+        if ch <= 14:
+            entry = by_channel.setdefault(ch, {"channel": ch, "apCount": 0, "ssids": []})
+            entry["apCount"] += 1
+            if ssid and ssid not in entry["ssids"]:
+                entry["ssids"].append(ssid)
+
+    scores = {}
+    for cand in range(1, 15):
+        cost = 0.0
+        for ch, weight, _ssid in aps:
+            dist = abs(ch - cand)
+            if dist <= 4:
+                cost += weight * _OVERLAP_WEIGHT.get(dist, 0.0)
+        scores[cand] = round(cost, 2)
+
+    best = None
+    if scores:
+        candidates = [(c, scores[c]) for c in NON_OVERLAP_24 if c in scores or scores]
+        candidates = [(c, scores.get(c, 0.0)) for c in NON_OVERLAP_24]
+        candidates.sort(key=lambda t: t[1])
+        best = candidates[0]
+
+    five = sorted({ch for ch, _w, _s in aps if ch >= 32})
+    worst = max(by_channel.values(), key=lambda e: e["apCount"], default=None)
+
+    advice = {
+        "perChannel": sorted(by_channel.values(), key=lambda e: -e["apCount"]),
+        "interferenceScores": {str(k): v for k, v in sorted(scores.items()) if v > 0},
+        "recommended24": best[0] if best else None,
+        "recommendedScore": best[1] if best else None,
+        "avoid": [worst["channel"]] if worst and worst["apCount"] > 1 else [],
+        "fiveGhzInRange": five,
+        "fiveGhzHint": (
+            "5GHz channels are in range (" + ", ".join(str(c) for c in five) + ") - prefer 36/40/44/48 or 149/153/157/161 for less interference."
+            if five else
+            "No 5GHz beacons seen; if your router supports it, enabling 5GHz gives you far cleaner spectrum."
+        ),
+        "rules": "2.4GHz only has three non-overlapping channels: 1, 6 and 11. Anything between them (2-5, 7-10, 12-13) overlaps both neighbours.",
+    }
+    if best:
+        advice["recommendation"] = (
+            f"Use channel {best[0]} (interference score {best[1]:.2f} - lower is better)."
+            + (f" Channel {worst['channel']} carries the most APs ({worst['apCount']})." if worst and worst["apCount"] > 1 else "")
+            + " Stick to 1, 6 or 11 - channels 7 and 13 overlap their neighbours and are worse than they look."
+        )
+    else:
+        advice["recommendation"] = "No 2.4GHz channel data available."
+    return advice
+
+
 def _recommend(congested):
-    if not congested: return "No congestion data available."
+    if not congested:
+        return "No congestion data available."
     top, count = congested[0]
-    if count > 4: return f"Channel {top} is heavily congested ({count} APs). Prefer 5GHz channels 36-48 or 149-161."
-    return f"Channel {top} has the most APs ({count}). Consider switching to a less crowded channel."
+    return f"Channel {top} carries the most APs ({count}). Use channel 1, 6 or 11 only - the in-between channels overlap both neighbours."
 
 def adapter_power_status():
     """Detect aggressive OS power-saving on the wireless adapter."""
@@ -145,36 +271,45 @@ def _saved_windows():
                 seen.add(name.lower())
                 names.append(name)
 
+    admin = _is_admin()
     networks = []
     for name in names:
-        out = _run(["netsh", "wlan", "show", "profile", f'name={name}', "key=clear"])
-        password = None
-        auth = None
-        cipher = None
-        for line in out.splitlines():
-            if password is None:
-                km = KEY_RE.search(line)
-                if km:
-                    password = km.group(1).strip()
-                    continue
-            low = line.strip()
-            if low.lower().startswith("authentication"):
-                auth = low.split(":", 1)[1].strip() if ":" in low else auth
-            elif low.lower().startswith("cipher"):
-                cipher = low.split(":", 1)[1].strip() if ":" in low else cipher
-        needs_admin = password is None and "elevat" in out.lower()
+        # NOTE: the quotes are part of the argument netsh receives - without them
+        # a profile name containing a space makes netsh return an empty result
+        # and every key looks missing.
+        out = _run(["netsh", "wlan", "show", "profile", _profile_arg(name), "key=clear"])
+        info = _parse_profile_output(out)
+        auth = info["auth"]
+        cipher = info["cipher"]
+        password = info["password"]
+        is_open = (auth or "").lower().startswith("open")
+        bad_call = bool(out.strip().lower().startswith("error")) or ("parameter is incorrect" in out.lower())
+        note = None
+        if password is None:
+            if bad_call:
+                note = f"netsh rejected the profile name ({name!r}); profile details unavailable"
+            elif is_open:
+                note = "open network - no password; it may use a voucher or sign-in page"
+            elif not admin:
+                note = "Windows hides this key from a non-elevated process - restart the daemon as Administrator"
         networks.append({
             "ssid": name,
             "password": password,
             "auth": auth,
             "cipher": cipher,
-            "open": (auth or "").lower().startswith("open"),
-            "note": "run the daemon as Administrator to read this password" if needs_admin else None,
+            "keyType": info["keyType"],
+            "open": is_open,
+            "note": note,
         })
+    hidden = [n["ssid"] for n in networks if n["password"] is None and not n["open"]]
     return {
         "platform": "Windows",
+        "elevated": admin,
         "count": len(networks),
+        "passwordsRead": sum(1 for n in networks if n["password"]),
         "networks": networks,
+        "hint": (None if admin else "The daemon is NOT elevated, so Windows withholds saved keys. Reinstall it elevated: .\\scripts\\install-service.ps1 -StartNow -Elevate"),
+        "hiddenKeys": hidden,
         "warning": "These are real saved credentials. Nothing is stored by Whitty; only the local audit log records that this tool ran.",
     }
 
@@ -352,7 +487,7 @@ def _profile_details_windows(ssid=None):
 
     for p in profiles:
         name = p.get("ssid")
-        out = _run(["netsh", "wlan", "show", "profile", f"name={name}", "key=clear"])
+        out = _run(["netsh", "wlan", "show", "profile", _profile_arg(name), "key=clear"])
         psk = None
         for line in out.splitlines():
             m = KEY_RE.search(line)
@@ -381,6 +516,100 @@ def _profile_details_windows(ssid=None):
         },
         "warning": "Real credentials. Whitty does not transmit them anywhere; only the audit log records that this ran.",
     }
+
+
+
+# ---------------------------------------------------------------- captive portal
+_VOUCHER_WORDS = ("voucher", "redeem", "access code", "scratch", "coupon", "token code",
+                  "enter code", "enter your code", "top up", "top-up", "topup", "bundle",
+                  "purchase", "subscribe", "subscription", "mpesa", "m-pesa", "pay now",
+                  "buy ", "data plan", "hours", "minutes", "hotspot code")
+_CRED_WORDS = ("username", "password", "sign in", "log in", "login", "member", "account")
+_TERMS_WORDS = ("i agree", "terms", "accept", "continue", "captive")
+
+
+def _analyze_portal_page(url, timeout=8):
+    """Fetch the sign-in page and work out what kind of gate it is.
+
+    Kenyan ISP hotspots (and most public Wi-Fi) hand out access through a
+    voucher/code you buy and then type into this page, so say that explicitly
+    instead of a generic 'sign in'."""
+    import urllib.request, re, html
+
+    out = {"url": url, "fetched": False, "kind": "unknown", "title": None,
+           "fields": [], "matched": [], "keywords": {"voucher": [], "credentials": [], "terms": []}}
+    if not url:
+        return out
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) WhittyHybrid/1.0",
+        "Accept": "text/html,application/xhtml+xml",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read(200_000).decode("utf-8", "ignore")
+    except Exception as exc:
+        out["error"] = str(exc)
+        return out
+
+    out["fetched"] = True
+    lower = raw.lower()
+    m = re.search(r"<title[^>]*>(.*?)</title>", raw, re.I | re.S)
+    if m:
+        out["title"] = html.unescape(re.sub(r"\s+", " ", m.group(1))).strip()[:120]
+
+    fields = []
+    for fm in re.finditer(r"<input[^>]+>", raw, re.I):
+        tag = fm.group(0)
+        nm = re.search(r'(?:name|id)\s*=\s*["\']([^"\']+)["\']', tag, re.I)
+        ty = re.search(r'type\s*=\s*["\']([^"\']+)["\']', tag, re.I)
+        if nm:
+            fields.append({"name": nm.group(1)[:40], "type": (ty.group(1).lower() if ty else "text")})
+    out["fields"] = fields[:25]
+
+    for bucket, words in (("voucher", _VOUCHER_WORDS), ("credentials", _CRED_WORDS), ("terms", _TERMS_WORDS)):
+        hits = [w for w in words if w in lower]
+        out["keywords"][bucket] = hits
+        out["matched"].extend(hits)
+
+    field_names = " ".join(f["name"].lower() for f in fields)
+    if out["keywords"]["voucher"] or re.search(r"voucher|code", field_names):
+        out["kind"] = "voucher"
+    elif out["keywords"]["credentials"] or any(f["type"] == "password" for f in fields):
+        out["kind"] = "credentials"
+    elif out["keywords"]["terms"]:
+        out["kind"] = "terms"
+    return out
+
+
+def _windows_connectivity():
+    """'NoTraffic' on IPv4 is Windows' own way of saying 'sign in required'."""
+    if platform.system() != "Windows":
+        return None
+    out = _run(["powershell", "-NoProfile", "-Command",
+                "(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty IPv4Connectivity)"],
+               timeout=12)
+    val = (out or "").strip().splitlines()[0] if (out or "").strip() else None
+    return val or None
+
+
+def open_captive_portal():
+    """Open the detected sign-in page in the default browser.
+
+    Takes NO url argument on purpose: the URL always comes from our own probe,
+    so the model can't be tricked into launching an arbitrary/phishing page."""
+    import webbrowser
+    status = captive_portal_status()
+    url = status.get("portalUrl")
+    if not url:
+        return {"ok": False, "opened": None, "status": status,
+                "message": "No captive portal detected on this connection - nothing to open."}
+    opened = False
+    try:
+        opened = webbrowser.open(url, new=2)
+    except Exception as exc:
+        return {"ok": False, "opened": url, "error": str(exc), "status": status}
+    return {"ok": True, "opened": url, "portalKind": status.get("portalKind"),
+            "message": f"Opened the sign-in page in your default browser: {url}"}
 
 
 def captive_portal_status():
@@ -438,18 +667,50 @@ def captive_portal_status():
 
     behind = portal is not None
     reachable = any(r.get("verdict") in ("clean", "portal") for r in results)
+
+    page = _analyze_portal_page(portal) if portal else None
+    kind = (page or {}).get("kind") or ("portal" if behind else None)
+    connectivity = _windows_connectivity()
+
+    if behind:
+        if kind == "voucher":
+            advice = (
+                f"'{current or 'This network'}' uses a voucher/code gate. Open {portal}, type the code you bought "
+                "(scratch card, SMS, or the operator's portal), then submit. Vouchers are usually time- or data-limited, "
+                "so note the expiry shown on the page. I can open the page for you with open_captive_portal."
+            )
+        elif kind == "credentials":
+            advice = (
+                f"'{current or 'This network'}' wants a username and password at {portal}. Use the credentials the operator "
+                "issued you; if you never got any, the network needs an account/voucher purchase first."
+            )
+        elif kind == "terms":
+            advice = (
+                f"'{current or 'This network'}' only needs the terms/acceptable-use page accepted at {portal}."
+            )
+        else:
+            advice = (
+                f"'{current or 'This network'}' is behind a sign-in page at {portal}. Open it in a browser and complete "
+                "whatever it asks for (voucher code, username/password, or an accept button)."
+            )
+    elif reachable:
+        advice = "Internet reachable - no captive sign-in needed on this network."
+    else:
+        advice = (
+            "No probe got an answer, so the state is unknown. If the hotspot shows a 'sign in to network' prompt, "
+            "connect to it first (Windows usually offers the portal automatically), then ask me again."
+        )
+
     return {
         "connectedSsid": current,
         "behindSignInPage": behind,
         "portalUrl": portal,
+        "portalKind": kind,
+        "portalPage": page,
         "signInRequired": behind,
+        "windowsIPv4Connectivity": connectivity,
+        "windowsSaysSignIn": (connectivity or "").lower() in ("notraffic", "none"),
         "probes": results,
-        "advice": (
-            f"This network ({current or 'current'}) wants you to sign in at {portal} — open that URL in a browser, "
-            "accept the terms, and normal internet access resumes."
-            if behind else
-            "Internet reachable — no captive sign-in needed on this network."
-            if reachable else
-            "No probe got an answer, so the state is unknown — you may be offline, on a filtered network, or behind a proxy."
-        ),
+        "advice": advice,
+        "nextAction": ("open_captive_portal" if behind else None),
     }

@@ -72,7 +72,7 @@ ACT, DO NOT ANNOUNCE. When a task needs a tool, call the tool in the SAME turn. 
 Safety: read-only tools run automatically. Mutating tools — disable_adapter_sleep, kill_process, network_recovery, vpn_connect, vpn_disconnect, wifi_saved_passwords, wifi_profile_details — are blocked by the daemon until the human approves. When one of those returns {requiresApproval: true}, tell the user you need their approval and that an Approve button has appeared; do NOT claim the action ran.
 
 Wi-Fi passwords: use wifi_saved_passwords only when the user explicitly asks to see saved networks' passwords. It requires approval.
-Sign-in networks: if the user says "the network asks me to sign in" or "it needs a login", call captive_portal_status (read-only) and tell them the portal URL. For corporate/802.1X networks use wifi_profile_details to show the EAP method and stored identity — explain that the password lives in the identity provider, not in Windows, so it cannot be extracted.`,
+Sign-in networks and vouchers: if the user says "the network asks me to sign in", "I need a voucher", "it needs a code", or "it needs a login", call captive_portal_status (read-only). It returns portalKind: "voucher" (code you buy - M-Pesa/scratch card/SMS), "credentials" (username+password issued by the operator) or "terms" (just accept). Explain the exact next step for that kind, give the portal URL, and offer to open it with open_captive_portal (no approval needed - it only opens your own browser). For corporate/802.1X networks use wifi_profile_details to show the EAP method and stored identity — explain that the password lives in the identity provider, not in Windows, so it cannot be extracted.`,
     messages,
     maxSteps: 6,
     tools: buildAgentTools(bridgeBase),
