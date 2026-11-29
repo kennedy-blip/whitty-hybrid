@@ -98,7 +98,7 @@ def _auth(authorization: str | None):
         raise HTTPException(401, "Invalid bridge token")
 
 READ_ONLY = {"scan_wifi", "adapter_power_status", "list_ports", "system_overview", "vpn_status", "audit_recent", "captive_portal_status", "open_captive_portal"}
-MUTATING = {"disable_adapter_sleep", "wifi_saved_passwords", "wifi_profile_details", "kill_process", "network_recovery", "vpn_connect", "vpn_disconnect", "vpn_kill_switch", "vpn_init_mesh", "vpn_apply_config"}
+MUTATING = {"disable_adapter_sleep", "wifi_saved_passwords", "wifi_profile_details", "kill_process", "network_recovery", "connect_wifi", "vpn_connect", "vpn_disconnect", "vpn_kill_switch", "vpn_init_mesh", "vpn_apply_config"}
 
 @app.get("/status")
 def status(authorization: str | None = Header(None)):
@@ -126,6 +126,7 @@ async def execute(req: Request, authorization: str | None = Header(None)):
         elif tool == "wifi_profile_details": result = wifi_scanner.wifi_profile_details(args.get("ssid") or None)
         elif tool == "captive_portal_status": result = wifi_scanner.captive_portal_status()
         elif tool == "open_captive_portal": result = wifi_scanner.open_captive_portal()
+        elif tool == "connect_wifi": result = wifi_scanner.connect_wifi(args.get("ssid", ""), args.get("password") or None)
         elif tool == "adapter_power_status": result = wifi_scanner.adapter_power_status()
         elif tool == "disable_adapter_sleep": result = wifi_scanner.disable_adapter_sleep()
         elif tool == "list_ports": result = network_tools.list_ports()

@@ -205,5 +205,10 @@ Invoke-RestMethod "https://whitty-hybrid.vercel.app/api/ai-status?audit=1" | Con
   username/password) or `terms` (just accept), and returns the portal URL, page title and
   form fields. `open_captive_portal` opens that page in your browser - it takes no
   arguments, so the URL is always the one we probed.
+- **Joining a network**: `connect_wifi` (approval required) adds the profile if needed, joins,
+  then immediately reports which sign-in gate you landed behind, so the flow is
+  *connect → classify portal → open the page*. Joining an OPEN SSID is not authorisation:
+  the hotspot still gates internet access behind its portal, and that gate belongs to the
+  operator. Whitty has no MAC-spoofing or portal-bypass path on purpose.
 - **Channel advice** is now computed from real overlap (only 1/6/11 are non-overlapping),
   weighted by signal strength, instead of just counting APs per channel.

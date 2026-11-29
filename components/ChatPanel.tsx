@@ -25,6 +25,7 @@ const MUTATING_LABEL: Record<string, string> = {
   vpn_disconnect: "Bring the WireGuard VPN down",
   wifi_saved_passwords: "Reveal saved Wi-Fi passwords",
   wifi_profile_details: "Read saved network profiles (keys, 802.1X identity)",
+  connect_wifi: "Join this Wi-Fi network (changes your current connection)",
 };
 
 type Decision = (tool: string, args: any, data: any, approved: boolean) => void;
