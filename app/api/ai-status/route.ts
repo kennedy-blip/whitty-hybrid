@@ -71,6 +71,37 @@ export async function GET(req: Request) {
     report.ping = { skipped: "no Groq key configured" };
   }
 
+  // ?audit=1 proves the audit trail can actually WRITE (logAudit swallows
+  // errors by design, so a broken insert is otherwise invisible).
+  if (url.searchParams.get("audit") === "1") {
+    try {
+      const { auditBackend, logAudit, getAudit, auditLastError } = await import("@/lib/audit");
+      const probe = await logAudit({
+        tool: "__audit_probe__",
+        args: { at: new Date().toISOString() },
+        result: { probe: true },
+        approved: null,
+        source: "probe",
+      });
+      const rows = await getAudit(3);
+      report.audit = {
+        backend: auditBackend,
+        wroteLocal: Boolean(probe?.id),
+        readBackCount: rows.length,
+        readBackTools: rows.map((r: any) => r.tool),
+        supabaseUrl: (process.env.SUPABASE_URL || "").slice(0, 60),
+        keyPresent: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY),
+        lastBackendError: auditLastError(),
+        note:
+          auditBackend === "memory"
+            ? "SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing in this environment - trail is in-memory only"
+            : "if readBackTools does not contain __audit_probe__, the insert was rejected (check RLS/table name)",
+      };
+    } catch (err: any) {
+      report.audit = { error: String(err?.message || err) };
+    }
+  }
+
   // ?tools=1 dumps every tool schema exactly as it goes to Groq, and flags any
   // schema Groq would reject ("required must list every property").
   if (url.searchParams.get("tools") === "1") {
