@@ -12,6 +12,10 @@ const CLOUD: ToolDef[] = [
 ];
 
 const LOCAL: ToolDef[] = [
+  { id: "network_doctor", label: "Network Doctor", desc: "One click: score + ranked fix plan", endpoint: "/api/bridge/execute", inputLabel: "", placeholder: "" },
+  { id: "network_state", label: "Connection State", desc: "IP, gateway, DNS, is the internet really up?", endpoint: "/api/bridge/execute", inputLabel: "", placeholder: "" },
+  { id: "connect_wifi", label: "Join a Network", desc: "Connect by SSID, then report its gate", endpoint: "/api/bridge/execute", inputLabel: "SSID", placeholder: "TRUTH WIFI", mutating: true, argKey: "ssid" },
+  { id: "open_captive_portal", label: "Open Sign-in Page", desc: "Launch the detected voucher/portal page", endpoint: "/api/bridge/execute", inputLabel: "", placeholder: "" },
   { id: "scan_wifi", label: "Wi-Fi Scan", desc: "SSID, BSSID, RSSI, channels, congestion", endpoint: "/api/bridge/execute", inputLabel: "", placeholder: "" },
   { id: "adapter_power_status", label: "Adapter Power", desc: "Aggressive sleep detection", endpoint: "/api/bridge/execute", inputLabel: "", placeholder: "" },
   { id: "list_ports", label: "Ports & PIDs", desc: "TCP/UDP → PID → path", endpoint: "/api/bridge/execute", inputLabel: "", placeholder: "" },

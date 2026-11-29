@@ -970,3 +970,66 @@ def captive_portal_status():
         "advice": advice,
         "nextAction": ("open_captive_portal" if behind else None),
     }
+
+
+# ---------------------------------------------------------------- network doctor
+def network_doctor():
+    """One call that diagnoses the current connection and returns a ranked fix plan.
+
+    Designed for the worst case: you are on a hotspot with no internet, the cloud
+    dashboard is unreachable, and you need answers from the machine itself.
+    """
+    state = network_state()
+    portal = captive_portal_status()
+    findings = []
+
+    def add(severity, title, detail, fix):
+        findings.append({"severity": severity, "title": title, "detail": detail, "fix": fix})
+
+    iface = state.get("interface") or {}
+    if iface.get("radioOff"):
+        add("critical", "Wi-Fi radio is off", "The adapter is disabled in software or hardware.",
+            "Turn Wi-Fi back on (Windows: Win+A, or 'netsh interface set interface Wi-Fi enable').")
+    if not state.get("ip", {}).get("localIp"):
+        add("critical", "No IP address", "DHCP did not complete, so nothing can reach the network.",
+            "Reconnect; if it persists the hotspot is withholding a lease until you authenticate.")
+    if portal.get("behindSignInPage"):
+        kind = portal.get("portalKind")
+        add("critical", f"Captive portal ({kind or 'sign-in'}) is blocking traffic",
+            f"Portal: {portal.get('portalUrl')}", "Open the portal and complete the sign-in/voucher step (open_captive_portal).")
+    elif not state.get("internet", {}).get("online"):
+        if state.get("internet", {}).get("tcp53"):
+            add("warning", "Traffic partially blocked", "TCP to a public resolver works but the HTTP probe fails.",
+                "Likely a transparent proxy or DNS filter - try a different DNS (1.1.1.1 / 8.8.8.8).")
+        else:
+            add("critical", "No internet path", "Neither TCP nor HTTP leaves the machine.",
+                "If the SSID is open, its operator still gates the internet behind a voucher. Connect and complete the portal.")
+
+    power = adapter_power_status()
+    raw_power = json.dumps(power).lower()
+    if "power saving" in raw_power and ("enabled" in raw_power or "true" in raw_power):
+        add("warning", "Adapter power saving enabled", "Windows may park the radio to save power, causing drops.",
+            "Run disable_adapter_sleep (needs approval).")
+
+    try:
+        scan = scan_wifi()
+        advice = scan.get("channelAdvice") or {}
+        if advice.get("recommended24"):
+            add("info", f"Channel advice: use {advice['recommended24']}",
+                advice.get("recommendation", ""), "Change the router's 2.4GHz channel to 1, 6 or 11.")
+    except Exception:
+        pass
+
+    critical = sum(1 for f in findings if f["severity"] == "critical")
+    warning = sum(1 for f in findings if f["severity"] == "warning")
+    score = max(0, 100 - critical * 40 - warning * 15)
+    return {
+        "score": score,
+        "online": state.get("internet", {}).get("online"),
+        "ssid": state.get("ssid"),
+        "verdict": state.get("verdict"),
+        "findings": findings,
+        "state": {k: state.get(k) for k in ("ssid", "ip", "internet", "verdict")},
+        "portal": {k: portal.get(k) for k in ("behindSignInPage", "portalUrl", "portalKind", "advice")},
+        "nextAction": "open_captive_portal" if portal.get("behindSignInPage") else None,
+    }

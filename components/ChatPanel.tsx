@@ -219,6 +219,16 @@ export default function ChatPanel() {
         <div className="mx-3 mb-1 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
           <div className="font-semibold">The agent could not answer</div>
           <div className="mt-0.5 break-words text-red-100/80">{String((error as any)?.message || error)}</div>
+          {/failed to fetch|networkerror|load failed/i.test(String((error as any)?.message || error)) && (
+            <div className="mt-1.5 rounded-lg bg-black/30 p-2 text-[11px] text-amber-100">
+              This usually means your PC has no usable internet right now — the cloud app reaches your daemon
+              through a tunnel, and a tunnel needs internet. Open the offline console instead:
+              <a href="http://127.0.0.1:8765" target="_blank" rel="noreferrer" className="ml-1 font-mono text-sky-300 underline">
+                http://127.0.0.1:8765
+              </a>
+              <span className="block text-slate-400">It is served by the daemon itself, so it works with the network gated.</span>
+            </div>
+          )}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => reload()} className="rounded-lg bg-red-600 px-3 py-1 text-[11px] font-bold hover:bg-red-500">
               Retry

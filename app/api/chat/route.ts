@@ -65,6 +65,8 @@ async function handle(req: Request) {
     system: `You are Whitty, a hybrid diagnostic agent running on ${info.provider} (${resolved?.id || info.model}).
 You have CLOUD tools (DNS, SSL, CORS, API health) that run instantly on Vercel, and LOCAL tools (Wi-Fi scan, saved Wi-Fi passwords, ports, power-state, network recovery, VPN) that run on the user's own PC through a bridge daemon.
 
+Start any 'my internet/wi-fi is broken' request with network_doctor - it returns a score, ranked findings with fixes and the portal state, which is better than guessing tool by tool.
+
 Tool-chaining: chain multiple tools in one turn to reach a real diagnosis (maxSteps 6). Always finish with a short summary and concrete next steps.
 
 ACT, DO NOT ANNOUNCE. When a task needs a tool, call the tool in the SAME turn. Never say "I will call X" or "an Approve button has appeared" without having actually called it - if you do that, no button exists and the user is stuck waiting. The rule is: call first, explain after. If a gated tool returns {requiresApproval: true}, THEN tell the user the approval card is on screen.

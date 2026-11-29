@@ -62,10 +62,12 @@ if _env.exists():
         os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 
 import wifi_scanner, network_tools, vpn_manager
+import local_console
 from wifi_scanner import _is_admin
 from audit_log import log, recent
 
@@ -98,7 +100,7 @@ def _auth(authorization: str | None):
     if not hmac.compare_digest(provided, TOKEN):
         raise HTTPException(401, "Invalid bridge token")
 
-READ_ONLY = {"scan_wifi", "adapter_power_status", "list_ports", "system_overview", "vpn_status", "audit_recent", "captive_portal_status", "open_captive_portal", "network_state"}
+READ_ONLY = {"scan_wifi", "adapter_power_status", "list_ports", "system_overview", "vpn_status", "audit_recent", "captive_portal_status", "open_captive_portal", "network_state", "network_doctor"}
 MUTATING = {"disable_adapter_sleep", "wifi_saved_passwords", "wifi_profile_details", "kill_process", "network_recovery", "connect_wifi", "vpn_connect", "vpn_disconnect", "vpn_kill_switch", "vpn_init_mesh", "vpn_apply_config"}
 
 @app.get("/status")
@@ -129,6 +131,7 @@ async def execute(req: Request, authorization: str | None = Header(None)):
         elif tool == "open_captive_portal": result = wifi_scanner.open_captive_portal()
         elif tool == "connect_wifi": result = wifi_scanner.connect_wifi(args.get("ssid", ""), args.get("password") or None)
         elif tool == "network_state": result = wifi_scanner.network_state()
+        elif tool == "network_doctor": result = wifi_scanner.network_doctor()
         elif tool == "adapter_power_status": result = wifi_scanner.adapter_power_status()
         elif tool == "disable_adapter_sleep": result = wifi_scanner.disable_adapter_sleep()
         elif tool == "list_ports": result = network_tools.list_ports()
@@ -149,12 +152,20 @@ async def execute(req: Request, authorization: str | None = Header(None)):
         log(tool, args, {"error": str(e)}, approved=approved, source="daemon")
         return {"ok": False, "tool": tool, "error": str(e)}
 
-BUILD = "2026-11-29-wifi-connect"
+BUILD = "2026-11-30-doctor"
 
 
 def _supported_tools():
     """Everything this build can actually execute - lets the UI spot a stale daemon."""
     return sorted(READ_ONLY | MUTATING | {"vpn_apply_config"})
+
+
+@app.get("/", response_class=HTMLResponse)
+def local_console_page():
+    """Offline console: works with no internet, because it is served by the daemon
+    itself on 127.0.0.1. This is what you use when a hotspot has you gated and the
+    cloud dashboard cannot reach you."""
+    return HTMLResponse(local_console.PAGE)
 
 
 @app.get("/health")
